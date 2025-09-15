@@ -1,21 +1,33 @@
-const express = require('express');
-const dotenv = require('dotenv')
+const express  = require('express')
 const app = express()
-const connect = require('./connection.js')
-dotenv.config()
+const connectDb = require('./connection.js')
+require('dotenv').config()
 const cookieParser = require('cookie-parser')
 const authRouter = require('./routes/auth.routes.js')
+const cors= require('cors')
+const userRoutes = require('./routes/user.routes.js')
+const taskRoutes = require('./routes/task.routes.js')
+
+//connect DB
+connectDb(process.env.db_Url)
 
 
-connect();
-
+//middleware
 app.use(express.json())
 app.use(cookieParser())
+app.use(cors({
+    origin: "http://localhost:5173",
+    credentials: true
+}))
+
+//Routes
+app.use('/auth', authRouter)
+app.use('/user', userRoutes)
+app.use('/tasks', taskRoutes)
 
 
-app.use('/api/auth', authRouter)
 
-
-app.listen(process.env.PORT, ()=>{
-    console.log(`Server is running on port ${process.env.PORT}`)
+//run the server
+app.listen(8080, ()=>{
+    console.log("Server is running on port:8080")
 })

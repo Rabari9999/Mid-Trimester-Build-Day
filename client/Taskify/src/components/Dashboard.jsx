@@ -1,7 +1,6 @@
 // src/components/Dashboard.jsx
-import React, { useEffect, useRef, useState } from 'react'
-
-const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000'
+import React, { useEffect, useState } from 'react'
+import { fetchTasks, createTask, deleteTask, updateTask } from '../apiCalls/taskCalls'
 
 export default function Dashboard() {
   const [tasks, setTasks] = useState([])
@@ -16,74 +15,34 @@ export default function Dashboard() {
   const [description, setDescription] = useState('')
   const [taskCategory, setTaskCategory] = useState('work')
 
-  const controllerRef = useRef(null)
-
-  function authHeaders() {
-    const t = localStorage.getItem('token')
-    return t ? { Authorization: `Bearer ${t}` } : {}
-  }
-
-  async function api(path, options = {}) {
-    const res = await fetch(`${API_BASE}${path}`, {
-      headers: {
-        'Content-Type': 'application/json',
-        ...authHeaders(),
-        ...(options.headers || {}),
-      },
-      ...options,
-    })
-    // Unprotected: no redirect on 401, just surface an error message
-    if (!res.ok) {
-      const msg = await res.text()
-      throw new Error(msg || `HTTP ${res.status}`)
-    }
-    const ct = res.headers.get('content-type') || ''
-    if (ct.includes('application/json')) return res.json()
-    return null
-  }
-
-  async function fetchTasks(selectedCategory = category) {
-    setLoading(true)
-    setError('')
-
-    if (controllerRef.current) controllerRef.current.abort()
-    const controller = new AbortController()
-    controllerRef.current = controller
-
-    try {
-      let query = ''
-      if (selectedCategory && selectedCategory !== 'all') {
-        const params = new URLSearchParams()
-        params.set('category', selectedCategory)
-        query = `?${params.toString()}`
-      }
-      const res = await fetch(`${API_BASE}/tasks${query}`, {
-        method: 'GET',
-        headers: { ...authHeaders() },
-        signal: controller.signal,
-      })
-      if (!res.ok) {
-        const txt = await res.text()
-        throw new Error(txt || `HTTP ${res.status}`)
-      }
-      const data = await res.json()
-      setTasks(Array.isArray(data) ? data : [])
-    } catch (err) {
-      if (err.name !== 'AbortError') setError(err.message || 'Failed to load tasks')
-    } finally {
-      setLoading(false)
-    }
-  }
-
+  // Fetch tasks on mount and when category changes
   useEffect(() => {
-    fetchTasks('all')
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  useEffect(() => {
-    fetchTasks(category)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    let ignore = false
+    async function load() {
+      try {
+        setLoading(true)
+        setError('')
+        const cat = category === 'all' ? '' : category
+        const data = await fetchTasks(cat)
+        if (!ignore) setTasks(Array.isArray(data) ? data : [])
+      } catch (err) {
+        if (!ignore) setError(err?.response?.data?.message || err.message || 'Failed to load tasks')
+      } finally {
+        if (!ignore) setLoading(false)
+      }
+    }
+    load()
+    return () => {
+      ignore = true
+    }
   }, [category])
+
+  // Derived categories
+  const defaultCategories = ['all', 'work', 'personal', 'learning']
+  const dynamicCategories = Array.from(new Set(tasks.map(t => t?.category).filter(Boolean))).filter(
+    (c) => !defaultCategories.includes(c)
+  )
+  const categories = [...defaultCategories, ...dynamicCategories]
 
   function resetForm() {
     setTitle('')
@@ -97,66 +56,69 @@ export default function Dashboard() {
   }
   function openEditModal(task) {
     setEditingTask(task)
-    setTitle(task.title || '')
-    setDescription(task.description || '')
-    setTaskCategory(task.category || 'work')
+    setTitle(task?.title || '')
+    setDescription(task?.description || '')
+    setTaskCategory(task?.category || 'work')
     setIsModalOpen(true)
   }
   function closeModal() {
     setIsModalOpen(false)
   }
 
+  async function handleSubmit(e) {
+    e.preventDefault()
+    try {
+      setError('')
+      if (editingTask) {
+        await updateTask(editingTask.id, {
+          title,
+          description,
+          category: taskCategory,
+        })
+      } else {
+        await createTask({
+          title,
+          description,
+          category: taskCategory,
+        })
+      }
+      closeModal()
+      resetForm()
+      const cat = category === 'all' ? '' : category
+      const data = await fetchTasks(cat)
+      setTasks(Array.isArray(data) ? data : [])
+    } catch (err) {
+      setError(err?.response?.data?.message || err.message || 'Failed to save task')
+    }
+  }
+
   async function handleToggleDone(task) {
     try {
-      await api(`/tasks/${task.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ isDone: !task.isDone }),
-      })
-      fetchTasks(category)
+      setError('')
+      await updateTask(task.id, { isDone: !task.isDone })
+      const cat = category === 'all' ? '' : category
+      const data = await fetchTasks(cat)
+      setTasks(Array.isArray(data) ? data : [])
     } catch (err) {
-      setError(err.message || 'Failed to update task')
+      setError(err?.response?.data?.message || err.message || 'Failed to update task')
     }
   }
 
   async function handleDelete(task) {
     try {
-      await api(`/tasks/${task.id}`, { method: 'DELETE' })
-      fetchTasks(category)
+      setError('')
+      await deleteTask(task.id)
+      const cat = category === 'all' ? '' : category
+      const data = await fetchTasks(cat)
+      setTasks(Array.isArray(data) ? data : [])
     } catch (err) {
-      setError(err.message || 'Failed to delete task')
+      setError(err?.response?.data?.message || err.message || 'Failed to delete task')
     }
   }
-
-  async function handleSubmit(e) {
-    e.preventDefault()
-    try {
-      if (editingTask) {
-        await api(`/tasks/${editingTask.id}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ title, description, category: taskCategory }),
-        })
-      } else {
-        await api('/tasks', {
-          method: 'POST',
-          body: JSON.stringify({ title, description, category: taskCategory }),
-        })
-      }
-      closeModal()
-      resetForm()
-      fetchTasks(category)
-    } catch (err) {
-      setError(err.message || 'Failed to save task')
-    }
-  }
-
-  const defaultCategories = ['all', 'work', 'personal', 'learning']
-  const dynamicCategories = Array.from(new Set(tasks.map((t) => t.category).filter(Boolean))).filter(
-    (c) => !defaultCategories.includes(c)
-  )
-  const categories = [...defaultCategories, ...dynamicCategories]
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+      {/* Top Bar */}
       <header className="sticky top-0 z-30 border-b border-slate-200/70 bg-white/70 backdrop-blur dark:border-slate-800/70 dark:bg-slate-900/40">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
           <div className="flex items-center gap-3">
@@ -167,14 +129,19 @@ export default function Dashboard() {
             <a href="/" className="hidden rounded-md px-3 py-1.5 text-sm hover:bg-slate-100 dark:hover:bg-slate-800 sm:inline-block">
               Home
             </a>
-            <a href="/login" className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-semibold text-white hover:opacity-90 dark:bg-white dark:text-slate-900">
+            <a
+              href="/login"
+              className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-semibold text-white hover:opacity-90 dark:bg-white dark:text-slate-900"
+            >
               Login
             </a>
           </div>
         </div>
       </header>
 
+      {/* Content */}
       <main className="mx-auto max-w-7xl px-6 py-8">
+        {/* Heading and Add */}
         <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
           <div>
             <h2 className="text-2xl font-bold tracking-tight">Dashboard</h2>
@@ -191,6 +158,7 @@ export default function Dashboard() {
           </button>
         </div>
 
+        {/* Filters */}
         <div className="mt-6 flex flex-wrap gap-2">
           {categories.map((c) => (
             <button
@@ -208,12 +176,14 @@ export default function Dashboard() {
           ))}
         </div>
 
+        {/* Error */}
         {error ? (
           <div className="mt-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-900/20 dark:text-red-300">
             {error}
           </div>
         ) : null}
 
+        {/* List */}
         <div className="mt-6">
           {loading ? (
             <div className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
@@ -289,6 +259,7 @@ export default function Dashboard() {
         </div>
       </main>
 
+      {/* Modal */}
       {isModalOpen ? (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm">
           <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
@@ -300,7 +271,9 @@ export default function Dashboard() {
                 </p>
               </div>
               <button
-                onClick={closeModal}
+                onClick={() => {
+                  closeModal()
+                }}
                 className="rounded-md px-2 py-1 text-sm text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
                 aria-label="Close"
               >
@@ -330,7 +303,7 @@ export default function Dashboard() {
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   className="w-full rounded-lg border border-slate-300 bg-white/80 px-3 py-2 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 dark:border-slate-700 dark:bg-slate-900/60"
-                  placeholder="Milk, eggs, bread..."
+                  placeholder="Notes, checklist, links…"
                 />
               </div>
 

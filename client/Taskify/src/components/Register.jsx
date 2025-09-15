@@ -1,50 +1,40 @@
 // src/components/Register.jsx
 import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000'
-
+import { signup, } from '../apiCalls/authCalls'
 export default function Register() {
-  const [name, setName] = useState('')
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [showPassword, setShowPassword] = useState(false)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
+  const [showPassword, setShowPassword] = useState(false);
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const navigate = useNavigate()
-  async function handleSubmit(e) {
-    e.preventDefault()
-    setError('')
-    setLoading(true)
+    async function handleSubmit(e) {
+    e.preventDefault();
+    if (!name || !email || !password) {
+      alert("Please fill in all fields");
+      return;
+    }
+    if (password.length < 6) {
+      alert("Password must be at least 6 characters long");
+      return;
+    }
+    // Prepare user data
+    const userData = { name, email, password };
     try {
-      // 1) Register
-      const reg = await fetch(`${API_BASE}/auth/register`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, email, password }),
-      })
-      if (!reg.ok) {
-        const text = await reg.text()
-        throw new Error(text || `Register failed (${reg.status})`)
+      const response = await signup(userData);
+      if (response.status === 201) {
+        // Signup successful, navigate to login page
+        alert("Signup successful!");
+        navigate('/dashboard');
+      } else {
+        console.error("Signup failed with status:", response.status);
       }
-
-      // 2) Auto-login
-      const loginRes = await fetch(`${API_BASE}/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
-      })
-      if (!loginRes.ok) {
-        const text = await loginRes.text()
-        throw new Error(text || `Auto-login failed (${loginRes.status})`)
-      }
-      const data = await loginRes.json()
-      if (!data?.token) throw new Error('Token missing in response')
-      localStorage.setItem('token', data.token)
-      window.location.assign('/dashboard')
-    } catch (err) {
-      setError(err.message || 'Something went wrong')
-    } finally {
-      setLoading(false)
+      // Reset form fields
+      setName('');
+      setEmail('');
+      setPassword('');
+    } catch (error) {
+      console.error("Error during signup:", error);
     }
   }
 
@@ -115,28 +105,14 @@ export default function Register() {
               </div>
             </div>
 
-            {error ? (
-              <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-900/20 dark:text-red-300">
-                {error}
-              </div>
-            ) : null}
+           
 
             <button
               type="submit"
-              disabled={loading}
               className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-indigo-600 to-violet-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-indigo-600/30 transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-70"
+              onClick={handleSubmit}
             >
-              {loading ? (
-                <>
-                  <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="3"></circle>
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
-                  </svg>
-                  Creating account...
-                </>
-              ) : (
-                'Create account'
-              )}
+            Create Account
             </button>
           </form>
 

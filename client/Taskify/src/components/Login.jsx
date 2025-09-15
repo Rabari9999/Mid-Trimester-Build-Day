@@ -1,8 +1,7 @@
 // src/components/Login.jsx
 import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-
-const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000'
+import { login } from '../apiCalls/authCalls'
 
 export default function Login() {
   const [email, setEmail] = useState('')
@@ -15,22 +14,29 @@ export default function Login() {
     e.preventDefault()
     setError('')
     setLoading(true)
+    if (!email || !password) {
+      setError('Please fill in all fields')
+      setLoading(false)
+      return
+    }
+    // Prepare credentials
+    const credentials = { email, password }
     try {
-      const res = await fetch(`${API_BASE}/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
-      })
-      if (!res.ok) {
-        const text = await res.text()
-        throw new Error(text || `Login failed (${res.status})`)
+      const response = await login(credentials)
+      if (response.status === 200) {
+        // Login successful, navigate to dashboard
+        alert('Login successful!')
+        navigate('/dashboard')
+      } else {
+        setError('Login failed. Please check your credentials.')
+        console.error('Login failed with status:', response.status)
       }
-      const data = await res.json()
-      if (!data?.token) throw new Error('Token missing in response')
-      localStorage.setItem('token', data.token)
-      window.location.assign('/dashboard')
-    } catch (err) {
-      setError(err.message || 'Something went wrong')
+      // Reset form fields
+      setEmail('')
+      setPassword('')
+    } catch (error) {
+      setError('An error occurred during login. Please try again.')
+      console.error('Error during login:', error)
     } finally {
       setLoading(false)
     }
